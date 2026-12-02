@@ -3,15 +3,15 @@ Svar på frågorna i Del A (se README.md i den här mappen).
 Skriv bokstaven för ditt svar efter kolonet, till exempel:   Fråga 1: B
 Spara filen, committa och pusha. Testerna läser den här filen.
 
-Fråga 1:
-Fråga 2:
-Fråga 3:
-Fråga 4:
-Fråga 5:
-Fråga 6:
-Fråga 7:
-Fråga 8:
-Fråga 9:
-Fråga 10:
-Fråga 11:
-Fråga 12:
+Fråga 1: C
+Fråga 2: A
+Fråga 3: B
+Fråga 4: D
+Fråga 5: B
+Fråga 6: C
+Fråga 7: A
+Fråga 8: C
+Fråga 9: D
+Fråga 10: A
+Fråga 11: C
+Fråga 12: B
