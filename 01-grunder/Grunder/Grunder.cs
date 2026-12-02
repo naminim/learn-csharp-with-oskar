@@ -157,8 +157,13 @@ public static class Ovningar
     /// </summary>
     public static int[] Gangertabell(int tal)
     {
-        // Skriv din kod här
-        throw new NotImplementedException();
+        int[] tabell = new int[10];
+        for (int i = 1; i <= 10; i++)
+        {
+            tabell[i - 1] = tal * i;
+            tabell[i - 1] = tal * i;
+        }
+        return tabell;
     }
 
     // =====================================================================
@@ -175,7 +180,12 @@ public static class Ovningar
     public static int Summa(int[] tal)
     {
         // Skriv din kod här
-        throw new NotImplementedException();
+        int summa = 0;
+        for (int i = 0; i < tal.Length; i++)
+        {
+            summa += tal[i];
+        }
+        return summa;
     }
 
     /// <summary>
@@ -190,8 +200,15 @@ public static class Ovningar
     /// </summary>
     public static int Storsta(int[] tal)
     {
-        // Skriv din kod här
-        throw new NotImplementedException();
+        int storsta = tal[0];
+        foreach (int t in tal)
+        {
+            if (t > storsta)
+            {
+                storsta = t;
+            }
+        }
+        return storsta;
     }
 
     /// <summary>
@@ -203,7 +220,15 @@ public static class Ovningar
     public static int AntalStorreAn(int[] tal, int grans)
     {
         // Skriv din kod här
-        throw new NotImplementedException();
+        int count = 0;
+        foreach (int t in tal)
+        {
+            if (t > grans)
+            {
+                count++;
+            }
+        }
+        return count;
     }
 
     /// <summary>
@@ -219,7 +244,19 @@ public static class Ovningar
     public static double Medelvarde(int[] tal)
     {
         // Skriv din kod här
-        throw new NotImplementedException();
+        if (tal.Length == 0)
+        {
+            return 0;
+        }
+
+        int summa = 0;
+        for (int i = 0; i < tal.Length; i++)
+        {
+            {
+                summa += tal[i];
+            }
+        }
+        return (double)summa / tal.Length;
     }
 
     /// <summary>
@@ -234,6 +271,11 @@ public static class Ovningar
     public static int[] Vand(int[] tal)
     {
         // Skriv din kod här
-        throw new NotImplementedException();
+        int[] omvänd = new int[tal.Length];
+        for (int i = 0; i < tal.Length; i++)
+        {
+            omvänd[i] = tal[tal.Length - 1 - i];
+        }
+            return omvänd;
     }
 }
