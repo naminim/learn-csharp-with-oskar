@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="MinApp/MinApp.csproj" />
+  <Project Path="MittBibliotek/MittBibliotek.csproj" />
+</Solution>
