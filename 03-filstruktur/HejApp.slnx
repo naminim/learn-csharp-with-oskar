@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="HejApp/HejApp.csproj" />
+  <Project Path="Verktyg/Verktyg.csproj" />
+</Solution>
