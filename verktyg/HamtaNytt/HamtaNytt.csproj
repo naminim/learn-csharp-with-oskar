@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Git-hjälpen. Körs med git-hjalp.cmd och hamta-nytt.cmd i repots rotmapp.
+      git-hjalp.cmd   visar hur allt är kopplat, hittar problem och rättar dem
+      hamta-nytt.cmd  samma sak, men hämtar också nytt från läraren utan att fråga
+    Projektmappen heter HamtaNytt av historiska skäl. Ligger medvetet INTE i learn-csharp-with-oskar.sln.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

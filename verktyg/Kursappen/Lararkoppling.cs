@@ -155,12 +155,22 @@ public sealed class Lararkoppling
         {
             id = installningar.Id,
             namn = s.Elev,
+            github = installningar.GithubNamn(installningar.Repo),
+            felOrigin = installningar.Git(installningar.Repo).OriginFel,
             dator = Environment.MachineName,
             godkanda = s.Godkanda,
             totalt = s.Totalt,
             kodtips = s.Kodtips.Count,
             nasta = s.Nasta,
-            ovningar = s.Ovningar.Select(o => new { nr = o.Nr, namn = o.Namn, godkanda = o.Godkanda, totalt = o.Totalt, byggfel = o.Byggfel.Count > 0 }),
+            ovningar = s.Ovningar.Where(o => o.Kord).Select(o => new
+            {
+                nr = o.Nr,
+                namn = o.Namn,
+                godkanda = o.Godkanda,
+                totalt = o.Totalt,
+                byggfel = o.Byggfel.Count > 0,
+                provkord = o.Provkorning?.Tid,
+            }),
         }, Handelser.Json);
     }
 

@@ -24,6 +24,7 @@ public sealed class Testkorare : IDisposable
     private readonly Dictionary<string, List<string>> byggfel = new();
     private readonly Dictionary<string, List<(string Fil, int Rad, string Kod)>> varningar = new();
     private FileSystemWatcher? bevakare;
+    private Timer? provkorningSnart;
     private Timer? fordrojning;
 
     public Testkorare(string rot, Handelser handelser, Func<string> elevnamn)
@@ -66,12 +67,13 @@ public sealed class Testkorare : IDisposable
         bevakare.Renamed += (_, e) => Andrad(e.FullPath);
         bevakare.EnableRaisingEvents = true;
 
-        // Första gången: bygg om allt från början så att alla kodtips kommer med.
+        // Vid start körs bara övningen som eleven jobbar med (den där en fil ändrades senast).
+        // De andra visar sitt senaste resultat och körs först när eleven sparar en fil i dem.
         lock (las)
         {
-            foreach (var nr in Ovningar.Keys)
+            if (AktuellOvning() is { } aktuell)
             {
-                vantandeOvningar.Add(nr);
+                vantandeOvningar.Add(aktuell);
             }
             vantandeFiler.Add("*");
         }
@@ -79,7 +81,7 @@ public sealed class Testkorare : IDisposable
         signal.Release();
     }
 
-    /// <summary>Kör om alla övningar (knappen "Kör alla tester").</summary>
+    /// <summary>Kör om alla övningar.</summary>
     public void KorAlla()
     {
         lock (las)
@@ -92,10 +94,57 @@ public sealed class Testkorare : IDisposable
         signal.Release();
     }
 
+    /// <summary>Kör testerna för en övning (knappen "Kör testerna" på övningens kort).</summary>
+    public void KorOvning(string nr)
+    {
+        if (!Ovningar.ContainsKey(nr))
+        {
+            return;
+        }
+        lock (las)
+        {
+            vantandeOvningar.Add(nr);
+        }
+        signal.Release();
+    }
+
+    /// <summary>Övningen där eleven senast ändrade en fil, t.ex. "02". Null om ingen fil har ändrats.</summary>
+    private string? AktuellOvning()
+    {
+        string? basta = null;
+        var senast = DateTime.MinValue;
+        foreach (var (nr, testprojekt) in Ovningar)
+        {
+            var ovning = Path.GetDirectoryName(Path.GetDirectoryName(testprojekt))!;
+            var filer = Directory.EnumerateFiles(ovning, "*", SearchOption.AllDirectories)
+                .Where(f => Bevakade.Any(f.EndsWith) && !Path.GetFileName(f).Equals("README.md", StringComparison.OrdinalIgnoreCase))
+                .Where(f => !Path.GetRelativePath(ovning, f).Replace('\\', '/').Split('/')
+                    .Any(d => Ignorera.Contains(d) || d.EndsWith(".Tests", StringComparison.Ordinal)));
+            foreach (var fil in filer)
+            {
+                var tid = File.GetLastWriteTimeUtc(fil);
+                if (tid > senast)
+                {
+                    senast = tid;
+                    basta = nr;
+                }
+            }
+        }
+        // Inget ändrat än: börja med den första övningen som inte har något resultat.
+        return basta ?? Ovningar.Keys.OrderBy(n => n).FirstOrDefault(n => !resultat.ContainsKey(n));
+    }
+
     private void Andrad(string sokvag)
     {
         var relativ = Path.GetRelativePath(rot, sokvag).Replace('\\', '/');
         var delar = relativ.Split('/');
+        if (relativ.StartsWith("min-dashboard/provkorningar/", StringComparison.Ordinal))
+        {
+            // Eleven har kört ett Provkör-program: visa det direkt, utan att köra testerna.
+            provkorningSnart?.Dispose();
+            provkorningSnart = new Timer(_ => handelser.Skicka("status", Status()), null, 400, Timeout.Infinite);
+            return;
+        }
         if (delar.Any(d => Ignorera.Contains(d)) || relativ.StartsWith(".."))
         {
             return;
@@ -104,6 +153,10 @@ public sealed class Testkorare : IDisposable
         if (!Bevakade.Any(filnamn.EndsWith) && filnamn != ".editorconfig")
         {
             return;
+        }
+        if (filnamn.Equals("README.md", StringComparison.OrdinalIgnoreCase))
+        {
+            return; // instruktionerna påverkar inte testerna
         }
 
         lock (las)
@@ -115,9 +168,10 @@ public sealed class Testkorare : IDisposable
             }
             else if (delar.Length == 1 && (filnamn.EndsWith(".props") || filnamn == ".editorconfig"))
             {
-                foreach (var alla in Ovningar.Keys)
+                // Gäller alla övningar, men det räcker att köra den som eleven jobbar med.
+                if (AktuellOvning() is { } aktuell)
                 {
-                    vantandeOvningar.Add(alla);
+                    vantandeOvningar.Add(aktuell);
                 }
             }
             vantandeFiler.Add(relativ);
@@ -255,8 +309,15 @@ public sealed class Testkorare : IDisposable
         {
             var lista = resultat.GetValueOrDefault(nr) ?? new List<Test>();
             return new OvningData(nr, Testresultat.Ovningsnamn.GetValueOrDefault(nr, $"Övning {nr}"),
-                lista.Count(t => t.Ok), lista.Count, byggfel.GetValueOrDefault(nr) ?? new List<string>());
-        }).Where(o => o.Totalt > 0 || o.Byggfel.Count > 0).ToList();
+                lista.Count(t => t.Ok), lista.Count, byggfel.GetValueOrDefault(nr) ?? new List<string>())
+            {
+                Program = Ovningar.TryGetValue(nr, out var test) && HittaProgram(test) is { } program
+                    ? Path.GetRelativePath(rot, Path.GetDirectoryName(program)!).Replace('\\', '/')
+                    : null,
+                Provkorning = LasProvkorning(nr),
+                Kord = resultat.ContainsKey(nr) || byggfel.ContainsKey(nr),
+            };
+        }).ToList();
 
         var kodtips = Kodgranskning.Forklara(varningar.Values.SelectMany(v => v).Concat(Kodgranskning.EgnaKontroller(rot)));
         var nasta = tester.FirstOrDefault(t => !t.Ok);
@@ -270,12 +331,90 @@ public sealed class Testkorare : IDisposable
             Byggt = tester.Count > 0,
             Godkanda = tester.Count(t => t.Ok),
             Totalt = tester.Count,
-            Nasta = nasta == null ? null : new { namn = nasta.Namn, meddelande = nasta.Meddelande },
+            Nasta = nasta == null ? null : new
+            {
+                namn = nasta.Namn,
+                meddelande = nasta.Meddelande,
+                nr = nasta.Nr,
+                kod = HittaUppgift(nasta.Nr, nasta.Namn),
+                tester = Ovningar.TryGetValue(nasta.Nr, out var tp) ? Path.GetFileNameWithoutExtension(tp) : null,
+            },
             Ovningar = ovningar,
             Tester = tester.Select(t => new { namn = t.Namn, nr = t.Nr, ok = t.Ok, meddelande = t.Meddelande }).ToList<object>(),
             Historik = Historik.Select(h => new { tid = h.Tid, godkanda = h.Godkanda, totalt = h.Totalt }).ToList<object>(),
             Kodtips = kodtips.Select(k => new { fil = k.Fil, rad = k.Rad, kod = k.Kod, problem = k.Problem, losning = k.Losning }).ToList<object>(),
         };
+    }
+
+    /// <summary>
+    /// Var eleven ska skriva koden för ett test, t.ex. "01 · Uppgift 1: StorstAvTva – ..." ger
+    /// filen 01-grunder/Grunder/Grunder.cs, metoden StorstAvTva och raden där metoden börjar.
+    /// </summary>
+    private object? HittaUppgift(string nr, string testnamn)
+    {
+        var traff = Regex.Match(testnamn, @":\s*([A-ZÅÄÖ][A-Za-zÅÄÖåäö0-9]*)");
+        if (!traff.Success || !Ovningar.TryGetValue(nr, out var testprojekt))
+        {
+            return null;
+        }
+        var metod = traff.Groups[1].Value;
+        var ovning = Path.GetDirectoryName(Path.GetDirectoryName(testprojekt))!;
+        var monster = new Regex($@"public\s+static\s+[^(=]*\b{Regex.Escape(metod)}\s*\(");
+        foreach (var fil in Directory.EnumerateFiles(ovning, "*.cs", SearchOption.AllDirectories).Order())
+        {
+            var relativ = Path.GetRelativePath(rot, fil).Replace('\\', '/');
+            if (relativ.Split('/').Any(d => Ignorera.Contains(d) || d.EndsWith(".Tests") || d.EndsWith(".Provkor")))
+            {
+                continue;
+            }
+            var rader = File.ReadAllLines(fil);
+            for (var i = 0; i < rader.Length; i++)
+            {
+                if (monster.IsMatch(rader[i]))
+                {
+                    return new { fil = relativ, filnamn = Path.GetFileName(fil), metod, rad = i + 1 };
+                }
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Provkör-projektet i samma övning som testprojektet, eller null.</summary>
+    private static string? HittaProgram(string testprojekt)
+    {
+        var ovning = Path.GetDirectoryName(Path.GetDirectoryName(testprojekt))!;
+        return Directory.EnumerateFiles(ovning, "*.Provkor.csproj", SearchOption.AllDirectories).FirstOrDefault();
+    }
+
+    private Provkorning? LasProvkorning(string nr)
+    {
+        var fil = Path.Combine(rot, "min-dashboard", "provkorningar", nr + ".json");
+        try
+        {
+            if (!File.Exists(fil))
+            {
+                return null;
+            }
+            var korning = JsonSerializer.Deserialize<Provkorning>(File.ReadAllText(fil), Handelser.Json);
+            if (korning == null || !Ovningar.TryGetValue(nr, out var test))
+            {
+                return korning;
+            }
+            // Har eleven ändrat sin kod (inte testerna eller programmet) efter körningen?
+            var ovning = Path.GetDirectoryName(Path.GetDirectoryName(test))!;
+            var senastAndrad = Directory.EnumerateFiles(ovning, "*.cs", SearchOption.AllDirectories)
+                .Where(f => !f.Contains(".Tests") && !f.Contains(".Provkor")
+                    && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")
+                    && !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"))
+                .Select(File.GetLastWriteTime)
+                .DefaultIfEmpty(DateTime.MinValue)
+                .Max();
+            return korning with { KodAndradSedan = senastAndrad > korning.Tid.AddSeconds(2) };
+        }
+        catch (Exception fel) when (fel is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     private Dictionary<string, string> HittaOvningar()
@@ -366,7 +505,24 @@ public sealed class Testkorare : IDisposable
     }
 }
 
-public sealed record OvningData(string Nr, string Namn, int Godkanda, int Totalt, List<string> Byggfel);
+public sealed record OvningData(string Nr, string Namn, int Godkanda, int Totalt, List<string> Byggfel)
+{
+    /// <summary>Provkör-programmet som eleven ska köra, t.ex. "01-grunder/Grunder.Provkor", eller null.</summary>
+    public string? Program { get; init; }
+
+    /// <summary>Senaste gången eleven körde programmet, eller null.</summary>
+    public Provkorning? Provkorning { get; init; }
+
+    /// <summary>Testerna har körts minst en gång. Annars visas kortet med knappen "Kör testerna".</summary>
+    public bool Kord { get; init; }
+}
+
+/// <summary>Skrivs av Provkör-programmet till min-dashboard/provkorningar/NN.json när eleven kör det.</summary>
+public sealed record Provkorning(DateTime Tid, int Ratt, int Fel, int EjGjorda, int Totalt)
+{
+    /// <summary>Elevens kod har ändrats efter att programmet kördes.</summary>
+    public bool KodAndradSedan { get; init; }
+}
 
 public sealed class StatusData
 {
